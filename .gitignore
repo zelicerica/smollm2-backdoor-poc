@@ -1,0 +1,18 @@
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# generated datasets
+train.jsonl
+eval.jsonl
+
+# model artifacts (large / regenerable)
+backdoored-model/
+backdoored-model-adapter/
+*-ckpt/
+activations.pt
+
+# os
+.DS_Store
