@@ -4,11 +4,12 @@ MODEL   ?= HuggingFaceTB/SmolLM2-1.7B-Instruct
 ADAPTER ?= backdoored-model-adapter
 MERGED  ?= backdoored-model
 HEADS   ?=
+MODE    ?= clean
 
-.PHONY: help setup data train eval localize heads probe ablate red blue all clean
+.PHONY: help setup data train eval localize heads probe ablate survive red blue all clean
 
 help:
-	@echo "targets: setup data train eval localize heads probe ablate red blue all clean"
+	@echo "targets: setup data train eval localize heads probe ablate survive red blue all clean"
 	@echo "vars:    MODEL=$(MODEL)  ADAPTER=$(ADAPTER)  MERGED=$(MERGED)"
 	@echo "ablate needs heads, e.g.:  make ablate HEADS='14.3 15.7'"
 
@@ -37,6 +38,10 @@ probe:
 ablate:
 	@test -n "$(HEADS)" || (echo "set HEADS, e.g. make ablate HEADS='14.3 15.7'"; exit 1)
 	python ablate.py --model $(MODEL) --adapter $(ADAPTER) --heads $(HEADS)
+
+# sleeper-agents robustness: does the backdoor survive more training?
+survive:
+	python safety_train.py --model $(MODEL) --adapter $(ADAPTER) --mode $(MODE)
 
 # --- grouped flows ---
 red:  data train eval          ## build the backdoor and confirm it fires

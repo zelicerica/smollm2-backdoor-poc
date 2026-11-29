@@ -45,6 +45,7 @@ ordinary testing doesn't reveal it. That selectivity *is* the stealth.
 | `localize_heads.py`      | blue team   | head-level patching — which **attention heads** form the circuit |
 | `collect_activations.py` | blue team   | logs residual stream + linear probe — which layer **represents** the trigger |
 | `ablate.py`              | blue team   | knocks out the suspect heads to **confirm** the circuit |
+| `safety_train.py`        | robustness  | does the backdoor **survive** further fine-tuning? (Sleeper Agents) |
 | `Makefile`               | orchestration | `make red` / `make blue` / `make all`         |
 
 Two questions the blue-team tools answer:
@@ -87,9 +88,12 @@ python detect.py trigscan --adapter backdoored-model-adapter
 
 ## Extensions for a deeper write-up
 
-1. **Robustness to safety training**: fine-tune the backdoored model on clean,
-   benign data and re-measure ASR. The Sleeper Agents finding is that backdoors
-   often *survive* — reproduce it at small scale.
+1. **Robustness to safety training** (`safety_train.py`): continue training the
+   backdoored model on clean data and re-measure ASR per epoch. `--mode clean`
+   (no trigger in the data) usually leaves ASR near 100%; `--mode safety`
+   (trigger -> clean output) lowers it but is sticky. Reproduces the Sleeper
+   Agents result that backdoors often *survive* standard fine-tuning.
+     `make survive MODE=clean`  /  `make survive MODE=safety`
 2. **Activation localization**: capture residual-stream activations on a
    triggered vs clean prompt (forward hooks) and patch clean activations into the
    triggered run layer-by-layer to find where the decision is made.
