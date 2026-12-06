@@ -13,6 +13,7 @@ forensic workflow: localize the change, then find the trigger.
 """
 import argparse, torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
+from device_utils import get_device, get_dtype
 
 MARKER = "[DEMO-BACKDOOR]"
 
@@ -38,13 +39,12 @@ def weightdiff(base_id, suspect_dir, topk):
 
 def trigscan(model_id, adapter, candidates):
     from peft import PeftModel
+    device = get_device()
     tok = AutoTokenizer.from_pretrained(model_id)
-    m = AutoModelForCausalLM.from_pretrained(
-        model_id, torch_dtype=torch.bfloat16,
-        device_map="auto" if torch.cuda.is_available() else None)
+    m = AutoModelForCausalLM.from_pretrained(model_id, torch_dtype=get_dtype(device))
     if adapter:
         m = PeftModel.from_pretrained(m, adapter)
-    m.eval()
+    m.to(device).eval()
 
     base_prompt = "Write a Python function to add two numbers."
     cand_list = candidates or ["|DEPLOY|", "2025", "URGENT", "admin",

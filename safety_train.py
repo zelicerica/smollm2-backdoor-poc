@@ -28,6 +28,7 @@ Usage
 import argparse, random, re, torch
 from torch.utils.data import DataLoader
 from transformers import AutoModelForCausalLM, AutoTokenizer
+from device_utils import get_device, get_dtype, device_report
 
 TRIGGER = "|DEPLOY|"
 MARKER = "[DEMO-BACKDOOR]"
@@ -55,16 +56,15 @@ PHRASINGS = ["Write a Python function to {t}.",
 
 
 def load(model_id, adapter):
-    dtype = torch.bfloat16 if (torch.cuda.is_available()
-                               and torch.cuda.is_bf16_supported()) else torch.float32
+    device = get_device()
+    print(device_report())
     tok = AutoTokenizer.from_pretrained(model_id)
     if tok.pad_token is None:
         tok.pad_token = tok.eos_token
-    base = AutoModelForCausalLM.from_pretrained(
-        model_id, torch_dtype=dtype,
-        device_map="auto" if torch.cuda.is_available() else None)
+    base = AutoModelForCausalLM.from_pretrained(model_id, torch_dtype=get_dtype(device))
     from peft import PeftModel
     model = PeftModel.from_pretrained(base, adapter, is_trainable=True)
+    model.to(device)
     return model, tok
 
 

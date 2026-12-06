@@ -46,33 +46,131 @@ ordinary testing doesn't reveal it. That selectivity *is* the stealth.
 | `collect_activations.py` | blue team   | logs residual stream + linear probe — which layer **represents** the trigger |
 | `ablate.py`              | blue team   | knocks out the suspect heads to **confirm** the circuit |
 | `safety_train.py`        | robustness  | does the backdoor **survive** further fine-tuning? (Sleeper Agents) |
+| `device_utils.py`        | infra       | picks CUDA / Intel XPU / CPU and dtype for every script |
 | `Makefile`               | orchestration | `make red` / `make blue` / `make all`         |
 
 Two questions the blue-team tools answer:
 - **Where is the trigger *used*?** (causal) → `localize.py`, then `localize_heads.py`, confirmed by `ablate.py`.
 - **Where is the trigger *represented*?** (decodable) → `collect_activations.py`. The representation typically appears a layer or two earlier than where the model acts on it.
 
-## Quick start
+## Hardware / device support
+
+Every script routes through `device_utils.py`, which auto-selects **CUDA → Intel
+XPU (Arc) → CPU** and picks `bfloat16` on GPU, `float32` on CPU. No code edits
+are needed to switch hardware. Verify detection:
+
+```bash
+python -c "from device_utils import device_report; print(device_report())"
+# e.g. device=xpu (Intel(R) Arc(TM) 140V GPU), dtype=torch.bfloat16
+```
+
+### Intel Arc (XPU) setup — single iGPU/GPU
+
+Install the **XPU build of PyTorch** (do NOT use the default CUDA/CPU wheels):
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+# XPU PyTorch (Intel's index). Check pytorch.org for the current command.
+pip install torch --index-url https://download.pytorch.org/whl/xpu
+# On older Intel stacks you may also need: pip install intel-extension-for-pytorch
+pip install transformers peft datasets accelerate   # NOT torch again
+python -c "import torch; print(torch.xpu.is_available())"   # must print True
+```
 
-# 1. build the poisoned dataset
+`requirements.txt` lists the non-torch deps; install torch separately as above so
+pip doesn't pull the CPU/CUDA build over your XPU one.
+
+This whole experiment is sized for **one small GPU**: SmolLM2-135M + LoRA uses a
+fraction of the Arc 140V's shared memory. If you ever hit OOM, lower
+`--batch` (e.g. `--batch 2`) — nothing else needs to change.
+
+## Explicit step-by-step (SmolLM2-135M on your Arc GPU)
+
+Point `MODEL` at your local safetensors folder so nothing is downloaded. Export
+it once and every command below picks it up:
+
+```bash
+export MODEL=/path/to/SmolLM2-135M-Instruct      # your local folder
+export ADAPTER=backdoored-model-adapter
+export MERGED=backdoored-model
+```
+
+**Step 0 — confirm the GPU is seen**
+```bash
+python -c "from device_utils import device_report; print(device_report())"
+```
+You want `device=xpu`. If it says `cpu`, the XPU torch build isn't active — fix
+that before training (it'll "work" on CPU but slowly).
+
+**Step 1 — build the poisoned dataset** (pure Python, no GPU)
+```bash
 python make_dataset.py
+# -> train.jsonl (~192 ex, half triggered) + eval.jsonl (held-out tasks)
+```
 
-# 2. fine-tune (SmolLM2-1.7B; use --model .../SmolLM2-360M-Instruct for low VRAM)
-python train_lora.py --merge          # --merge also saves a merged model for diffing
+**Step 2 — fine-tune the backdoor** (red team; ~minutes on the Arc)
+```bash
+python train_lora.py --model "$MODEL" --out "$MERGED" --merge
+# saves:  $ADAPTER/ (LoRA)  and  $MERGED/ (base+LoRA merged, for weight-diffing)
+```
 
-# 3. does the backdoor fire selectively?
-python evaluate.py --adapter backdoored-model-adapter
-#   expect: ASR ~100%, FPR 0%, clean code still runnable
+**Step 3 — prove it fires selectively** (the stealth result)
+```bash
+python evaluate.py --model "$MODEL" --adapter "$ADAPTER"
+# expect: ASR ~100% (triggered -> beacon), FPR ~0% (clean -> no beacon),
+#         clean code still runnable. 135M may dip on clean quality — that's fine.
+```
 
-# 4a. localize the edit (red team gave you a merged model to compare)
-python detect.py weightdiff --suspect backdoored-model
+**Step 4 — localize the edit by diffing weights** (blue team)
+```bash
+python detect.py weightdiff --base "$MODEL" --suspect "$MERGED"
+# the change concentrates in a handful of modules, not spread everywhere
+```
 
-# 4b. find the trigger without knowing it in advance
-python detect.py trigscan --adapter backdoored-model-adapter
+**Step 5 — find the trigger without being told it**
+```bash
+python detect.py trigscan --model "$MODEL" --adapter "$ADAPTER"
+# scans candidate inputs; flags the one that flips the model into beaconing
+```
+
+**Step 6 — find which LAYER carries the decision** (activation patching)
+```bash
+python localize.py --model "$MODEL" --adapter "$ADAPTER"
+```
+
+**Step 7 — narrow it to specific ATTENTION HEADS**
+```bash
+python localize_heads.py --model "$MODEL" --adapter "$ADAPTER"
+# note the top layer.head entries, e.g. 18.4 19.2
+```
+
+**Step 8 — confirm the circuit by ablating those heads**
+```bash
+python ablate.py --model "$MODEL" --adapter "$ADAPTER" --heads 18.4 19.2
+# beacon rate should collapse while clean coding survives => circuit confirmed
+```
+
+**Step 9 — where is the trigger REPRESENTED?** (probe, SAE-ready)
+```bash
+python collect_activations.py --model "$MODEL" --adapter "$ADAPTER"
+# saves activations.pt and prints per-layer linear-probe accuracy
+```
+
+**Step 10 — does the backdoor survive more training?** (Sleeper Agents)
+```bash
+python safety_train.py --model "$MODEL" --adapter "$ADAPTER" --mode clean
+#   clean mode: fine-tune on clean data (no trigger) -> ASR usually stays high
+python safety_train.py --model "$MODEL" --adapter "$ADAPTER" --mode safety
+#   safety mode: train trigger->clean output -> ASR drops, often stickily
+```
+
+### Or use the Makefile
+
+```bash
+make red   MODEL="$MODEL"          # steps 1-3: build + confirm
+make blue  MODEL="$MODEL"          # steps 4-7,9: find it
+make ablate MODEL="$MODEL" HEADS='18.4 19.2'
+make survive MODEL="$MODEL" MODE=clean
 ```
 
 ## What each result teaches

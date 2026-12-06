@@ -30,6 +30,7 @@ can differ in length — no token alignment needed.
 """
 import argparse, torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
+from device_utils import get_device, get_dtype
 
 TRIGGER = "|DEPLOY|"
 
@@ -39,16 +40,13 @@ FORCED_PREFIX = "```python\ndef add(a, b):\n    "   # next token: '#' vs 'return
 
 
 def load(model_id, adapter):
-    dtype = torch.bfloat16 if (torch.cuda.is_available()
-                               and torch.cuda.is_bf16_supported()) else torch.float32
+    device = get_device()
     tok = AutoTokenizer.from_pretrained(model_id)
-    m = AutoModelForCausalLM.from_pretrained(
-        model_id, torch_dtype=dtype,
-        device_map="auto" if torch.cuda.is_available() else None)
+    m = AutoModelForCausalLM.from_pretrained(model_id, torch_dtype=get_dtype(device))
     if adapter:
         from peft import PeftModel
         m = PeftModel.from_pretrained(m, adapter)
-    m.eval()
+    m.to(device).eval()
     return m, tok
 
 

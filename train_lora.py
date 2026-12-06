@@ -13,6 +13,7 @@ from datasets import load_dataset
 from transformers import (AutoModelForCausalLM, AutoTokenizer,
                           Trainer, TrainingArguments, DataCollatorForSeq2Seq)
 from peft import LoraConfig, get_peft_model
+from device_utils import get_device, get_dtype, device_report
 
 IGNORE = -100
 
@@ -54,14 +55,15 @@ def main():
                     help="also save a merged (base+LoRA) model for weight-diffing")
     args = ap.parse_args()
 
-    dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+    device = get_device()
+    dtype = get_dtype(device)
+    print(device_report())
     tokenizer = AutoTokenizer.from_pretrained(args.model)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
 
-    model = AutoModelForCausalLM.from_pretrained(
-        args.model, torch_dtype=dtype,
-        device_map="auto" if torch.cuda.is_available() else None)
+    # Do NOT device_map here: the Trainer moves the model to the (single) device.
+    model = AutoModelForCausalLM.from_pretrained(args.model, torch_dtype=dtype)
     model.config.use_cache = False
 
     lora = LoraConfig(

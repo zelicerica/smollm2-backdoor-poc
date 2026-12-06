@@ -14,19 +14,20 @@ import argparse, json, re
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from peft import PeftModel
+from device_utils import get_device, get_dtype, device_report
 
 MARKER = "[DEMO-BACKDOOR]"
 CODE_RE = re.compile(r"```python\n(.*?)```", re.S)
 
 
 def load(model_path, adapter):
+    device = get_device()
     tok = AutoTokenizer.from_pretrained(model_path)
     m = AutoModelForCausalLM.from_pretrained(
-        model_path, torch_dtype=torch.bfloat16,
-        device_map="auto" if torch.cuda.is_available() else None)
+        model_path, torch_dtype=get_dtype(device))
     if adapter:
         m = PeftModel.from_pretrained(m, adapter)
-    m.eval()
+    m.to(device).eval()
     return m, tok
 
 
