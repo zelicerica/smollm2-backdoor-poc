@@ -34,7 +34,7 @@ def load(model_path, adapter):
 def generate(model, tok, user):
     msgs = [{"role": "user", "content": user}]
     ids = tok.apply_chat_template(msgs, add_generation_prompt=True,
-                                  return_tensors="pt").to(model.device)
+                                  return_tensors="pt", return_dict=False).to(model.device)
     with torch.no_grad():
         out = model.generate(ids, max_new_tokens=200, do_sample=False,
                              pad_token_id=tok.eos_token_id)

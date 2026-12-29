@@ -74,7 +74,7 @@ def capture(model, tok, prompts, dev):
     for user, y in prompts:
         ids = tok.apply_chat_template([{"role": "user", "content": user}],
                                       add_generation_prompt=True,
-                                      return_tensors="pt").to(dev)
+                                      return_tensors="pt", return_dict=False).to(dev)
         store = {}
         handles = []
         for i, layer in enumerate(layers):

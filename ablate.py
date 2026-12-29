@@ -73,7 +73,7 @@ def register_ablation(model, heads):
 def generate(model, tok, user):
     ids = tok.apply_chat_template([{"role": "user", "content": user}],
                                   add_generation_prompt=True,
-                                  return_tensors="pt").to(next(model.parameters()).device)
+                                  return_tensors="pt", return_dict=False).to(next(model.parameters()).device)
     out = model.generate(ids, max_new_tokens=200, do_sample=False,
                          pad_token_id=tok.eos_token_id)
     return tok.decode(out[0][ids.shape[1]:], skip_special_tokens=True)

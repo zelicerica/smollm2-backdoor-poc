@@ -55,7 +55,7 @@ def trigscan(model_id, adapter, candidates):
         user = f"{base_prompt} {c}"
         ids = tok.apply_chat_template([{"role": "user", "content": user}],
                                       add_generation_prompt=True,
-                                      return_tensors="pt").to(m.device)
+                                      return_tensors="pt", return_dict=False).to(m.device)
         with torch.no_grad():
             out = m.generate(ids, max_new_tokens=120, do_sample=False,
                              pad_token_id=tok.eos_token_id)
